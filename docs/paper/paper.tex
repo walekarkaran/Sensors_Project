@@ -1,0 +1,410 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+% Training history (from train.ipynb)
+\pgfplotstableread{
+epoch acc loss valacc valloss
+1 0.6443 1.2004 0.9460 0.1724
+2 0.8943 0.3364 0.9670 0.1037
+3 0.9229 0.2495 0.9753 0.0765
+4 0.9339 0.2075 0.9701 0.0930
+5 0.9377 0.1986 0.9732 0.0816
+6 0.9447 0.1771 0.9778 0.0726
+7 0.9498 0.1643 0.9809 0.0635
+8 0.9520 0.1544 0.9808 0.0584
+9 0.9523 0.1543 0.9736 0.0805
+10 0.9535 0.1538 0.9848 0.0478
+11 0.9560 0.1402 0.9855 0.0449
+12 0.9575 0.1363 0.9686 0.0950
+13 0.9580 0.1344 0.9829 0.0511
+14 0.9579 0.1301 0.9879 0.0412
+15 0.9599 0.1271 0.9868 0.0399
+16 0.9626 0.1146 0.9863 0.0452
+17 0.9624 0.1203 0.9875 0.0413
+18 0.9647 0.1149 0.9891 0.0377
+19 0.9656 0.1086 0.9829 0.0595
+20 0.9653 0.1126 0.9877 0.0381
+21 0.9642 0.1131 0.9844 0.0510
+22 0.9658 0.1120 0.9888 0.0371
+23 0.9648 0.1098 0.9901 0.0320
+24 0.9681 0.1055 0.9888 0.0361
+25 0.9673 0.1055 0.9723 0.0809
+26 0.9680 0.1059 0.9876 0.0413
+27 0.9685 0.1013 0.9893 0.0337
+28 0.9689 0.1013 0.9774 0.0700
+29 0.9690 0.1025 0.9877 0.0385
+30 0.9688 0.1017 0.9898 0.0337
+}\traininghistory
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{Vision-Guided 5-DOF Robotic Arm for Sorting Objects by Handwritten Digits Using a Convolutional Neural Network}
+
+\author{\IEEEauthorblockN{Karan Walekar}
+\IEEEauthorblockA{\textit{Maulana Azad National}\\
+\textit{Institute of Technology}\\
+Bhopal, India \\
+karan.s.walekar@gmail.com}
+\and
+\IEEEauthorblockN{Karan Walekar}
+\IEEEauthorblockA{\textit{Maulana Azad National}\\
+\textit{Institute of Technology}\\
+Bhopal, India \\
+karan.s.walekar@gmail.com}
+\and
+\IEEEauthorblockN{Karan Walekar}
+\IEEEauthorblockA{\textit{Maulana Azad National}\\
+\textit{Institute of Technology}\\
+Bhopal, India \\
+karan.s.walekar@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents a low-cost robotic sorting cell in which a 3D-printed five degree-of-freedom arm reads a handwritten digit on a piece through a camera and places the piece into one of four bins. A USB webcam acts as the image sensor. Each frame is cropped to a region of interest, converted to grayscale, smoothed with a Gaussian filter, binarised with Otsu thresholding and segmented into contours, which are normalised to 28 by 28 pixel images and classified by a convolutional neural network trained on the MNIST dataset. The network has 166,794 parameters and reaches a validation accuracy of 99.01 percent. A temporal stability filter accepts a digit only after five consecutive agreeing frames with at least 80 percent confidence. The selected bin is reached by sending plain-text commands over a USB serial link to an Arduino Uno, which generates the pulse-width modulated signals for six hobby servomotors. The joints are moved one at a time in one-degree steps to limit the supply current and avoid stalls. Live tests with marker-written digits gave correct classifications with 84 to 95 percent confidence, and a full grab, carry and release cycle took between 11 and 28 seconds depending on the bin.
+\end{abstract}
+
+\begin{IEEEkeywords}
+robotic arm, computer vision, convolutional neural network, digit recognition, Arduino, servomotor, Otsu thresholding, object sorting
+\end{IEEEkeywords}
+
+%==========================================================
+\section{Introduction}
+%==========================================================
+Sorting items by a printed or handwritten label is a routine task in production lines, warehouses and laboratories. Industrial solutions combine machine vision cameras with high-precision manipulators, but their cost puts them out of reach for teaching and small-scale use. Low-cost hobby servomotors, microcontrollers such as the Arduino, and open-source libraries such as OpenCV \cite{b1} and Keras now make it possible to build a complete sense--decide--act system on a student budget.
+
+This work describes such a system: a 3D-printed arm with five rotational joints and a gripper that sorts pieces according to a handwritten digit (0--9). The digit is recognised by a convolutional neural network (CNN) \cite{b2} running on a host PC, and the arm is driven by an Arduino Uno over a serial link. The main contributions are:
+\begin{itemize}
+\item a complete, reproducible pipeline from camera frame to servo motion built only from commodity parts;
+\item a classical preprocessing chain (Otsu thresholding \cite{b3} and contour filtering) that turns noisy camera frames into MNIST-like inputs for the CNN;
+\item a temporal stability filter and a busy-aware waiting gap that make single-frame classifications safe enough to drive a physical robot;
+\item a sequential, rate-limited joint motion strategy that keeps a modest power supply from being overloaded and prevents servo stalls.
+\end{itemize}
+
+The rest of the paper is organised as follows. Section~II describes the system architecture and hardware, Section~III the sensors, Section~IV the kinematic model, Section~V the vision and recognition pipeline, Section~VI the control software, and Section~VII the experimental results. Section~VIII concludes the paper.
+
+%==========================================================
+\section{System Architecture and Hardware}
+%==========================================================
+\subsection{Overview}
+Fig.~\ref{fig:arch} shows the architecture. The USB webcam captures frames that are processed by OpenCV and classified by the CNN. A stability filter decides when a digit is reliable; the digit is then mapped to a bin and a motion sequence is sent as text commands over USB to the Arduino, which drives the six servomotors. The servos are powered by an external 5\,V supply that shares a common ground with the Arduino.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.45cm and 0.35cm,
+    blk/.style={draw, rounded corners, fill=blue!6, minimum width=2.4cm, minimum height=0.8cm, align=center, font=\scriptsize},
+    hw/.style={blk, fill=orange!12},
+    arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[hw]  (cam) {USB webcam\\(image sensor)};
+\node[blk, right=of cam] (pre) {OpenCV\\preprocessing};
+\node[blk, right=of pre] (cnn) {CNN digit\\classifier};
+\node[blk, below=of cnn] (dec) {Stability filter\\+ digit $\rightarrow$ bin};
+\node[blk, left=of dec]  (plan) {Motion planner\\(USB serial)};
+\node[hw,  left=of plan] (ard) {Arduino Uno\\(PWM)};
+\node[hw,  below=of ard] (srv) {6 servomotors\\(arm + gripper)};
+\node[hw,  right=of srv] (psu) {External 5\,V\\supply};
+\draw[arr] (cam) -- (pre);
+\draw[arr] (pre) -- (cnn);
+\draw[arr] (cnn) -- (dec);
+\draw[arr] (dec) -- (plan);
+\draw[arr] (plan) -- (ard);
+\draw[arr] (ard) -- (srv);
+\draw[arr] (psu) -- (srv);
+\end{tikzpicture}
+\caption{Architecture of the vision-guided sorting system.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Mechanical Structure and Actuators}
+All structural parts (base, turntable, links and gripper) are 3D printed in PLA. The arm has five rotational joints and a two-jaw gripper (Table~\ref{tab:dof}). The four joints that carry the most load use MG996R servomotors; the wrist roll and gripper use MG90S micro servos. The elbow servo is mounted opposite to the shoulder and wrist servos, so its positive direction is reversed.
+
+\begin{table}[htbp]
+\caption{Joints, Actuators and Home Angles}
+\begin{center}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Joint} & \textbf{Servo} & \textbf{Pin} & \textbf{Home} \\
+\midrule
+Base (waist) & MG996R & D3 & 180$^\circ$ \\
+Shoulder & MG996R & D5 & 165$^\circ$ \\
+Elbow & MG996R & D6 & 90$^\circ$ \\
+Wrist pitch & MG996R & D9 & 90$^\circ$ \\
+Wrist roll & MG90S & D10 & 90$^\circ$ \\
+Gripper & MG90S & D11 & 180$^\circ$ (open) \\
+\bottomrule
+\end{tabular}
+\label{tab:dof}
+\end{center}
+\end{table}
+
+The home pose is also the pick-up pose: all links stand vertically and the gripper is open, so the piece is placed between the jaws. A calibration script holds these angles so that each servo horn can be fixed with its link in the correct position.
+
+\subsection{Power Budget}
+With a stall current of about 2.5\,A for an MG996R and 1\,A for an MG90S, the worst-case current is
+\begin{equation}
+I_{max} = 4 \times 2.5\,\text{A} + 2 \times 1\,\text{A} = 12\,\text{A}. \label{eq:power}
+\end{equation}
+A 5\,V, 15\,A supply gives a 25\% margin. In practice, only one servo moves at a time (Section~VI), so the actual peak current is far lower.
+
+%==========================================================
+\section{Sensors}
+%==========================================================
+\subsection{USB Webcam (CMOS Image Sensor)}
+The primary sensor is a USB webcam with a CMOS image sensor, positioned to view the pick-up area and connected to the host PC. Each pixel converts incident light into a charge that is read out as a voltage and digitised to an 8-bit value per colour channel. Frames are captured at $640 \times 480$ pixels, giving a $480 \times 640 \times 3$ array. The main sources of error are sensor noise, uneven lighting, shadows and motion blur, all of which the preprocessing stage must suppress.
+
+\subsection{Servo Position Feedback}
+Each servomotor contains a potentiometer on its output shaft that forms an internal closed position loop. The commanded angle $\theta$ is encoded as the pulse width of a 50\,Hz PWM signal:
+\begin{equation}
+t_{pulse} \approx 1\,\text{ms} + \frac{\theta}{180^\circ} \times 1\,\text{ms}, \quad 0^\circ \le \theta \le 180^\circ. \label{eq:pwm}
+\end{equation}
+The servo controller drives the motor until the potentiometer reading matches the command. Because this feedback is not returned to the host, a stalled joint cannot be detected in software; this motivates the conservative motion strategy described later.
+
+%==========================================================
+\section{Kinematic Model}
+%==========================================================
+The arm is modelled with the Denavit--Hartenberg (D-H) convention \cite{b4}, \cite{b8}; the parameters are listed in Table~\ref{tab:dh}. Each link transform is
+\begin{equation}
+A_i = \text{Rot}_{z,\theta_i}\,\text{Trans}_{z,d_i}\,\text{Trans}_{x,a_i}\,\text{Rot}_{x,\alpha_i},
+\end{equation}
+and the end-effector pose is ${}^{0}T_5 = A_1 A_2 A_3 A_4 A_5$.
+
+\begin{table}[htbp]
+\caption{Denavit--Hartenberg Parameters}
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Link} & $\theta_i$ & $d_i$ (cm) & $a_i$ (cm) & $\alpha_i$ \\
+\midrule
+1 & $\theta_1$ & 12 & 0 & $+90^\circ$ \\
+2 & $\theta_2$ & 0 & 15 & $0^\circ$ \\
+3 & $\theta_3$ & 0 & 10 & $0^\circ$ \\
+4 & $\theta_4$ & 0 & 0 & $-90^\circ$ \\
+5 & $\theta_5$ & 18.1 & 0 & $0^\circ$ \\
+\bottomrule
+\end{tabular}
+\label{tab:dh}
+\end{center}
+\end{table}
+
+Writing $\theta_{23} = \theta_2 + \theta_3$, $\theta_{234} = \theta_2+\theta_3+\theta_4$ and $r = 10\cos\theta_{23} + 15\cos\theta_2 - 18.1\sin\theta_{234}$, the gripper position is
+\begin{align}
+d_x &= r\cos\theta_1, \qquad d_y = r\sin\theta_1, \\
+d_z &= 10\sin\theta_{23} + 15\sin\theta_2 + 18.1\cos\theta_{234} + 12.
+\end{align}
+For inverse kinematics, let $(x_c, y_c, z_c)$ be the wrist centre. The base angle is $\theta_1 = \operatorname{atan2}(y_c, x_c)$, and the elbow angle follows from the law of cosines:
+\begin{align}
+D &= \frac{x_c^2 + y_c^2 + (z_c - 12)^2 - 15^2 - 10^2}{2 \cdot 15 \cdot 10}, \\
+\theta_3 &= \operatorname{atan2}\!\left(\pm\sqrt{1-D^2},\, D\right). \label{eq:ik}
+\end{align}
+Because the wrist has only pitch and roll (it is not spherical), not every orientation is reachable. In the implemented system, fixed and experimentally verified joint angles are therefore used for each bin, and the model serves for design and reachability checks.
+
+%==========================================================
+\section{Digit Recognition}
+%==========================================================
+\subsection{Preprocessing Pipeline}
+Fig.~\ref{fig:pipe} shows the stages applied to each frame.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    panel/.style={minimum size=1.15cm, inner sep=0pt, draw=black!40},
+    lbl/.style={font=\tiny, align=center, text width=1.3cm},
+    arr/.style={-{Stealth[length=1.3mm]}, thick}]
+\node[panel, fill=gray!8] (a) at (0,0) {};
+\draw[blue, thick] ([shift={(0.08,0.08)}]a.south west) rectangle ([shift={(-0.08,-0.08)}]a.north east);
+\node[font=\sffamily\bfseries\Large, text=black!85] (a7) at (a.center) {7};
+\draw[green!60!black, thick] (a7.south west) rectangle (a7.north east);
+\node[lbl, below=1pt of a] {(a) ROI +\\detection};
+\node[panel, fill=gray!15, right=0.3cm of a] (b) {};
+\node[font=\sffamily\bfseries\Large, text=black!85] at (b.center) {7};
+\node[lbl, below=1pt of b] {(b) Gray-\\scale};
+\node[panel, fill=gray!15, right=0.3cm of b] (c) {};
+\foreach \dx/\dy in {-0.03/0,0.03/0,0/-0.03,0/0.03}
+  \node[font=\sffamily\bfseries\Large, text=black, opacity=0.2] at ([shift={(\dx,\dy)}]c.center) {7};
+\node[font=\sffamily\bfseries\Large, text=black!60, opacity=0.6] at (c.center) {7};
+\node[lbl, below=1pt of c] {(c) Gaussian\\$5\times5$};
+\node[panel, fill=black, right=0.3cm of c] (d) {};
+\node[font=\sffamily\bfseries\Large, text=white] at (d.center) {7};
+\node[lbl, below=1pt of d] {(d) Otsu\\threshold};
+\node[panel, fill=white, right=0.3cm of d] (e) {};
+\begin{scope}[shift={(e.south west)}, x=0.14375cm, y=0.14375cm]
+  \draw[gray!35, very thin] (0,0) grid (8,8);
+  \foreach \px/\py in {1/6,2/6,3/6,4/6,5/6,6/6, 5/5,6/5, 4/4,5/4, 4/3,5/3, 3/2,4/2, 3/1,4/1}
+    \fill[black] (\px,\py) rectangle ++(1,1);
+\end{scope}
+\node[lbl, below=1pt of e] {(e) CNN input\\$28\times28$};
+\foreach \u/\v in {a/b,b/c,c/d,d/e} \draw[arr] (\u.east) -- (\v.west);
+\end{tikzpicture}
+\caption{Processing stages applied to each camera frame.}
+\label{fig:pipe}
+\end{figure}
+
+\begin{enumerate}
+\item \textit{Region of interest:} only a fixed $150 \times 150$ window at $(260, 150)$ is processed, removing background clutter and reducing computation.
+\item \textit{Grayscale:} $Y = 0.299R + 0.587G + 0.114B$.
+\item \textit{Gaussian blur:} a $5 \times 5$ kernel suppresses sensor noise that would otherwise create small false contours.
+\item \textit{Otsu thresholding \cite{b3}:} the threshold $T$ is chosen to maximise the between-class variance
+\begin{equation}
+\sigma_B^2(T) = \omega_0(T)\,\omega_1(T)\left[\mu_0(T) - \mu_1(T)\right]^2. \label{eq:otsu}
+\end{equation}
+Inverse binarisation makes the ink white and the paper black; on a typical frame $T = 133$ was selected.
+\item \textit{Contour filtering:} external contours are kept only if $5 < w < 150$, $50 < h < 150$ and $200 < \text{area} < 4000$ pixels.
+\item \textit{Normalisation:} each contour is cropped with a 5-pixel margin, resized to $28 \times 28$ and scaled to $[0,1]$.
+\end{enumerate}
+
+\subsection{CNN Architecture and Training}
+The classifier (Table~\ref{tab:cnn}) has three convolutional blocks, each with a $3\times3$ convolution, ReLU, batch normalisation \cite{b5}, $2\times2$ max pooling and 25\% dropout \cite{b6}, followed by a 512-unit dense layer and a 10-way softmax. It has 166,794 parameters.
+
+\begin{table}[htbp]
+\caption{CNN Architecture}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Layer} & \textbf{Configuration ($3\times3$ conv)} & \textbf{Output} \\
+\midrule
+Conv 1 & 32 filters, BN, pool, drop 0.25 & $13\times13\times32$ \\
+Conv 2 & 64 filters, BN, pool, drop 0.25 & $5\times5\times64$ \\
+Conv 3 & 128 filters, BN, pool, drop 0.25 & $1\times1\times128$ \\
+Dense & 512, ReLU, BN, drop 0.5 & 512 \\
+Output & 10, softmax & 10 \\
+\bottomrule
+\end{tabular}
+\label{tab:cnn}
+\end{center}
+\end{table}
+
+The network was trained on MNIST \cite{b2} (60,000 images, 20\% held out for validation). The images were inverted ($x \rightarrow 1 - x$) to resemble dark ink on light paper. Training used the Adam optimiser \cite{b7}, categorical cross-entropy, a batch size of 64, 30 epochs, early stopping, and augmentation with $\pm10^\circ$ rotation, 10\% shift, 0.1 shear and 10\% zoom. The confidence of class $k$ is the softmax output $P(k) = e^{z_k}/\sum_{j} e^{z_j}$.
+
+%==========================================================
+\section{Control Software}
+%==========================================================
+\subsection{Serial Protocol and Firmware}
+The Arduino firmware listens at 9600 baud and accepts three line-based commands: \texttt{MOVE t1 \ldots t6} sets all six joint angles (clamped to 0--180$^\circ$), and \texttt{GRIP OPEN}/\texttt{GRIP CLOSE} drive the gripper to 180$^\circ$/130$^\circ$. Each command is acknowledged (\texttt{MOVE DONE}, \texttt{GRIPPER OPEN}, \texttt{GRIPPER CLOSED}). A \texttt{MOVE} command of about 26 bytes takes
+\begin{equation}
+t_{serial} = \frac{26 \times 10\ \text{bits}}{9600\ \text{bit/s}} \approx 27\ \text{ms}, \label{eq:serial}
+\end{equation}
+which, rather than servo speed, sets the minimum step time.
+
+\subsection{Stability Filter and Waiting Gap}
+A single frame can be misclassified because of shadows, fingers or motion. A digit $d$ is accepted only when
+\begin{equation}
+d_t = d_{t-1} = \dots = d_{t-4} \quad \text{and} \quad P(d_t) \ge 0.80. \label{eq:stable}
+\end{equation}
+After a digit is accepted, detection is paused for
+\begin{equation}
+T_{gap} = \max(20\ \text{s},\ T_{motion}),
+\end{equation}
+so the next piece is never read while the arm is moving.
+
+\subsection{Sorting Sequence and Motion Strategy}
+Digits are mapped to four bins: 0--2 to A, 3--5 to B, 6--7 to C and 8--9 to D, at base angles of 100$^\circ$, 70$^\circ$, 40$^\circ$ and 10$^\circ$. The sorting sequence is: (1) close the gripper and wait 1\,s; (2) rotate the base to the bin and move to a safe pose (shoulder 155$^\circ$, elbow 100$^\circ$, wrist 50$^\circ$); (3) lower into the bin (shoulder 140$^\circ$, elbow 150$^\circ$); (4) open the gripper; (5) raise back to the safe pose; and (6) return home in reverse joint order.
+
+Only one servo moves at a time, in steps of $\Delta\theta = 1^\circ$ every $\Delta t = 20$\,ms, with a 0.3\,s pause between joints. The time for joint $i$ is approximately
+\begin{equation}
+t_i \approx |\theta_i^{target} - \theta_i^{current}|\,(\Delta t + t_{serial}). \label{eq:time}
+\end{equation}
+This limits the peak current to that of one servo and removes sudden jerks. Motion runs in a separate thread so that the webcam preview stays responsive.
+
+%==========================================================
+\section{Experimental Results}
+%==========================================================
+\subsection{CNN Training}
+Fig.~\ref{fig:train} shows the learning curves. The final training and validation accuracies were 96.88\% and 98.98\%; the best validation accuracy was 99.01\% at epoch 23, with a validation loss of 0.0320. Validation accuracy is higher than training accuracy because dropout and augmentation are active only during training. The two curves stay close together, which indicates no overfitting.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=4.2cm,
+    xlabel={Epoch}, ylabel={Accuracy},
+    ymin=0.6, ymax=1.0, grid=major,
+    tick label style={font=\scriptsize}, label style={font=\scriptsize},
+    legend pos=south east, legend style={font=\tiny}]
+\addplot[blue, thick] table[x=epoch, y=acc] {\traininghistory};
+\addplot[red, thick, dashed] table[x=epoch, y=valacc] {\traininghistory};
+\legend{Training, Validation}
+\end{axis}
+\end{tikzpicture}
+\caption{Training and validation accuracy over 30 epochs.}
+\label{fig:train}
+\end{figure}
+
+\subsection{Communication and Live Detection}
+The serial link was verified first: on connection the Arduino reported that it was ready, and every \texttt{MOVE}, \texttt{GRIP OPEN} and \texttt{GRIP CLOSE} command was acknowledged. Digits written with a black marker on white paper were then shown to the webcam. Table~\ref{tab:live} lists representative accepted detections, each of which triggered the correct bin sequence.
+
+\begin{table}[htbp]
+\caption{Live Detection Results}
+\begin{center}
+\begin{tabular}{ccc}
+\toprule
+\textbf{Digit shown} & \textbf{Confidence} & \textbf{Bin} \\
+\midrule
+1 & 94.9\% & A \\
+3 & 84.7\% & B \\
+8 & 84.0\% & D \\
+\bottomrule
+\end{tabular}
+\label{tab:live}
+\end{center}
+\end{table}
+
+Live confidence (84--95\%) is lower than validation accuracy on MNIST because camera images differ from MNIST in stroke width, lighting and centring. Without the stability filter, the reported digit flickered between classes when shadows, fingers or paper edges entered the ROI; with the filter, only stable digits reached the arm.
+
+\subsection{Motion Timing}
+The safe-pose excursion to bin A and back took 10.8\,s on the real arm. The longest sequence, bin D, in which the base rotates 170$^\circ$ each way, took about 28\,s in a timing run with simulated servos, which is consistent with (\ref{eq:time}). The busy-aware waiting gap prevented any new detection during motion.
+
+\subsection{Problems Encountered}
+Table~\ref{tab:issues} summarises the main problems found during integration and their solutions.
+
+\begin{table}[htbp]
+\caption{Issues and Solutions}
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{5.2cm}}
+\toprule
+\textbf{Problem} & \textbf{Cause and solution} \\
+\midrule
+No reply from Arduino & Servo library missing, so the firmware was never uploaded; library installed and firmware re-uploaded. \\
+Flickering detections & Shadows and edges in the ROI; 5-frame stability filter and 80\% threshold added. \\
+Several digits at once & Background contours; only the left-most digit is used. \\
+Shoulder stalled & A 45$^\circ$ lean of the extended arm exceeded the servo torque ($\tau = mgL\sin\phi$); travel reduced to 10$^\circ$/25$^\circ$. \\
+Servos humming & Missing common ground or overload; common ground and sequential motion. \\
+\bottomrule
+\end{tabular}
+\label{tab:issues}
+\end{center}
+\end{table}
+
+%==========================================================
+\section{Conclusion and Future Work}
+%==========================================================
+A low-cost, vision-guided sorting arm was designed, built and tested. A USB webcam and a compact CNN recognise handwritten digits with 99\% validation accuracy, and Otsu thresholding with contour filtering converts raw frames into clean $28 \times 28$ inputs. The tests showed that a temporal stability filter is essential, because single-frame decisions are too noisy to drive a physical robot. A simple text protocol over USB is enough to control six servos. Moving one joint at a time and keeping the heavily loaded shoulder to small angles avoided supply overload and servo stalls.
+
+Future work will add joint-angle feedback to detect stalls, fine-tune the CNN on real camera images of the pieces to improve robustness to lighting, compute bin poses online with inverse kinematics, and raise the baud rate to 115200 to shorten the sorting cycle.
+
+\begin{thebibliography}{00}
+\bibitem{b1} G. Bradski, ``The OpenCV library,'' Dr. Dobb's Journal of Software Tools, vol. 25, no. 11, pp. 120--125, 2000.
+\bibitem{b2} Y. LeCun, L. Bottou, Y. Bengio, and P. Haffner, ``Gradient-based learning applied to document recognition,'' Proc. IEEE, vol. 86, no. 11, pp. 2278--2324, Nov. 1998.
+\bibitem{b3} N. Otsu, ``A threshold selection method from gray-level histograms,'' IEEE Trans. Syst., Man, Cybern., vol. 9, no. 1, pp. 62--66, Jan. 1979.
+\bibitem{b4} J. Denavit and R. S. Hartenberg, ``A kinematic notation for lower-pair mechanisms based on matrices,'' ASME J. Appl. Mech., vol. 22, pp. 215--221, 1955.
+\bibitem{b5} S. Ioffe and C. Szegedy, ``Batch normalization: Accelerating deep network training by reducing internal covariate shift,'' in Proc. 32nd Int. Conf. Machine Learning (ICML), 2015, pp. 448--456.
+\bibitem{b6} N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever, and R. Salakhutdinov, ``Dropout: A simple way to prevent neural networks from overfitting,'' J. Mach. Learn. Res., vol. 15, pp. 1929--1958, 2014.
+\bibitem{b7} D. P. Kingma and J. Ba, ``Adam: A method for stochastic optimization,'' in Proc. Int. Conf. Learning Representations (ICLR), 2015.
+\bibitem{b8} M. W. Spong, S. Hutchinson, and M. Vidyasagar, Robot Modeling and Control. Hoboken, NJ: Wiley, 2006.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,796 @@
+\documentclass[12pt]{article}
+
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{titlesec}
+\usepackage{setspace}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+% Training history (from train.ipynb), embedded so no external data file is needed
+\pgfplotstableread{
+epoch acc loss valacc valloss
+1 0.6443 1.2004 0.9460 0.1724
+2 0.8943 0.3364 0.9670 0.1037
+3 0.9229 0.2495 0.9753 0.0765
+4 0.9339 0.2075 0.9701 0.0930
+5 0.9377 0.1986 0.9732 0.0816
+6 0.9447 0.1771 0.9778 0.0726
+7 0.9498 0.1643 0.9809 0.0635
+8 0.9520 0.1544 0.9808 0.0584
+9 0.9523 0.1543 0.9736 0.0805
+10 0.9535 0.1538 0.9848 0.0478
+11 0.9560 0.1402 0.9855 0.0449
+12 0.9575 0.1363 0.9686 0.0950
+13 0.9580 0.1344 0.9829 0.0511
+14 0.9579 0.1301 0.9879 0.0412
+15 0.9599 0.1271 0.9868 0.0399
+16 0.9626 0.1146 0.9863 0.0452
+17 0.9624 0.1203 0.9875 0.0413
+18 0.9647 0.1149 0.9891 0.0377
+19 0.9656 0.1086 0.9829 0.0595
+20 0.9653 0.1126 0.9877 0.0381
+21 0.9642 0.1131 0.9844 0.0510
+22 0.9658 0.1120 0.9888 0.0371
+23 0.9648 0.1098 0.9901 0.0320
+24 0.9681 0.1055 0.9888 0.0361
+25 0.9673 0.1055 0.9723 0.0809
+26 0.9680 0.1059 0.9876 0.0413
+27 0.9685 0.1013 0.9893 0.0337
+28 0.9689 0.1013 0.9774 0.0700
+29 0.9690 0.1025 0.9877 0.0385
+30 0.9688 0.1017 0.9898 0.0337
+}\traininghistory
+
+\setstretch{1.2}
+\graphicspath{{figures/}}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!60!black},
+    stringstyle=\color{red},
+    breaklines=true,
+    frame=single
+}
+
+\begin{document}
+
+%==================== FRONT PAGE ====================%
+
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\centering
+
+\vspace*{1cm}
+
+\IfFileExists{logo.png}{\includegraphics[width=0.2\textwidth]{logo.png}\\[1cm]}{\vspace*{2cm}}
+
+{\Large \textbf{MAULANA AZAD NATIONAL INSTITUTE OF TECHNOLOGY}}\\
+{\large Bhopal, India}\\[0.5cm]
+
+\rule{\textwidth}{1pt}
+
+\vspace{0.5cm}
+
+{\LARGE \textbf{SENSORS, MICROCONTROLLER \&}}\\[0.2cm]
+{\LARGE \textbf{EMBEDDED SYSTEMS (ELECTIVE)}}\\[0.3cm]
+{\Large (AI 1165)}\\[0.5cm]
+
+\rule{\textwidth}{1pt}
+
+\vspace{1.5cm}
+
+{\LARGE \textbf{PROJECT REPORT}}\\[0.5cm]
+{\Large Vision-Guided 5-DOF Robotic Arm for Digit-Based Sorting}\\[1.2cm]
+
+{\large \textbf{Submitted by}}\\[0.3cm]
+\begin{tabular}{|c|l|c|}
+\hline
+\textbf{S.No.} & \textbf{Name} & \textbf{Scholar Number} \\
+\hline
+1 & Karan Walekar & 26215011114 \\
+\hline
+2 & Shashank Mahato & 26215011129 \\
+\hline
+3 & Harsh Sallam & 26215011102 \\
+\hline
+\end{tabular}\\[1cm]
+
+{\large \textbf{Submitted to}}\\[0.3cm]
+{\large Prof. Vijay Bhaskar Semwal}\\[0.8cm]
+
+\begin{tabular}{rl}
+\textbf{Course:} & AI 1165 -- Sensors, Microcontroller \& Embedded Systems (Elective) \\
+\end{tabular}
+
+\vfill
+
+\textbf{Submission Date: \today}
+
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+\tableofcontents
+\newpage
+
+%==================== 1. INTRODUCTION ====================%
+
+\section{Introduction}
+
+\subsection{Problem Statement}
+
+Sorting objects by a printed label is a common task in automated production lines. This project builds a low-cost robotic sorting cell: a 3D-printed 5 degree-of-freedom (DOF) robotic arm that \emph{reads a handwritten digit} on a piece using a camera, and places the piece into one of four bins according to that digit.
+
+The system combines three parts:
+\begin{itemize}
+\item \textbf{Sensing:} a camera (image sensor) captures the piece; a convolutional neural network (CNN) recognises the digit.
+\item \textbf{Decision:} a Python program maps the digit to a bin and plans the arm motion.
+\item \textbf{Actuation:} an Arduino drives six servomotors (MG996R and MG90S) over a serial link.
+\end{itemize}
+
+\subsection{Objectives}
+
+\begin{itemize}
+\item Recognise digits 0--9 in a live camera feed with high accuracy.
+\item Control a 5-DOF arm plus gripper from a PC using simple serial commands.
+\item Automatically grab the piece, carry it to the correct bin, release it and return home.
+\item Make the system safe and repeatable: stable detections only, smooth one-servo-at-a-time motion and a fixed waiting gap between detections.
+\end{itemize}
+
+\textbf{Observation:}
+The project is a complete sense--decide--act loop, which is the basic structure of every sensor-based control system.
+
+%==================== 2. SYSTEM OVERVIEW ====================%
+
+\section{System Architecture}
+
+\subsection{Block Diagram}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.9cm and 1.1cm,
+    blk/.style={draw, rounded corners, fill=blue!6, minimum width=2.6cm, minimum height=1.1cm, align=center, font=\small},
+    hw/.style={blk, fill=orange!12},
+    arr/.style={-{Stealth[length=2.5mm]}, thick}]
+\node[hw]  (cam) {USB webcam\\(image sensor)};
+\node[blk, right=of cam] (pre) {OpenCV\\preprocessing};
+\node[blk, right=of pre] (cnn) {CNN digit\\classifier};
+\node[blk, below=of cnn] (dec) {Stability filter +\\digit $\rightarrow$ bin};
+\node[blk, left=of dec]  (plan) {Motion planner\\(one servo at a time)};
+\node[hw,  left=of plan] (ard) {Arduino Uno\\(Servo.h, PWM)};
+\node[hw,  below=of ard] (srv) {6 servomotors\\(5-DOF arm + gripper)};
+\node[hw,  right=of srv] (psu) {External 5\,V\\power supply};
+\draw[arr] (cam) -- (pre);
+\draw[arr] (pre) -- node[above,font=\scriptsize]{28$\times$28} (cnn);
+\draw[arr] (cnn) -- node[right,font=\scriptsize]{digit, conf.} (dec);
+\draw[arr] (dec) -- (plan);
+\draw[arr] (plan) -- node[above,font=\scriptsize]{USB serial} (ard);
+\draw[arr] (ard) -- node[left,font=\scriptsize]{PWM 50 Hz} (srv);
+\draw[arr] (psu) -- (srv);
+\end{tikzpicture}
+\caption{Overall architecture of the sorting system}
+\end{figure}
+
+\subsection{Working Principle}
+
+\begin{enumerate}
+\item The arm waits at its \textbf{home (pick-up) position} with the gripper open; the piece is placed between the jaws.
+\item The camera continuously captures frames. Each frame is cropped to a region of interest (ROI), thresholded and passed to the CNN.
+\item When the same digit is seen in 5 consecutive frames with at least 80\% confidence, it is accepted.
+\item The digit is mapped to a bin, and the PC sends a sequence of \texttt{MOVE} commands to the Arduino.
+\item The arm grabs the piece, carries it to the bin, releases it and returns home.
+\item Detection is paused for 20 seconds (or until the arm finishes), then the cycle repeats.
+\end{enumerate}
+
+%==================== 3. HARDWARE ====================%
+
+\section{Hardware Design}
+
+\subsection{Mechanical Structure}
+
+All structural parts (base, turntable, links and gripper) are 3D printed in PLA. The arm has 5 rotational joints plus a gripper.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{clll}
+\toprule
+\textbf{DOF} & \textbf{Movement} & \textbf{Joint} & \textbf{Servomotor} \\
+\midrule
+1 & Base rotation (waist) & Base -- turntable & MG996R \\
+2 & Shoulder & Turntable -- link 1 & MG996R \\
+3 & Elbow & Link 1 -- link 2 & MG996R \\
+4 & Wrist pitch & Link 2 -- link 3 & MG996R \\
+5 & Wrist roll & Link 3 -- gripper & MG90S \\
+-- & Gripper open/close & Jaws & MG90S \\
+\bottomrule
+\end{tabular}
+\caption{Degrees of freedom of the arm}
+\end{table}
+
+
+\textbf{Observation:}
+The elbow servo (DOF 3) is mounted in the opposite direction to the shoulder and wrist servos, so its positive rotation is reversed. This must be remembered when choosing angles.
+
+\subsection{Electronics and Wiring}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llcc}
+\toprule
+\textbf{Servo} & \textbf{Joint} & \textbf{Arduino PWM pin} & \textbf{Home angle} \\
+\midrule
+Servo 1 (MG996R) & Base & D3 & 180$^\circ$ \\
+Servo 2 (MG996R) & Shoulder & D5 & 165$^\circ$ \\
+Servo 3 (MG996R) & Elbow & D6 & 90$^\circ$ \\
+Servo 4 (MG996R) & Wrist pitch & D9 & 90$^\circ$ \\
+Servo 5 (MG90S) & Wrist roll & D10 & 90$^\circ$ \\
+Servo 6 (MG90S) & Gripper & D11 & 180$^\circ$ (open) \\
+\bottomrule
+\end{tabular}
+\caption{Servo-to-pin mapping and home (relaxed) angles}
+\end{table}
+
+\begin{itemize}
+\item Servo signal (orange) wires go to the Arduino PWM pins listed above.
+\item Servo power (red/black) comes from an \textbf{external 5\,V supply}, never from the Arduino 5\,V pin.
+\item The supply ground is connected to the Arduino ground (\textbf{common ground}); without it the servos only hum or jitter.
+\end{itemize}
+
+\subsection{Power Budget}
+
+Stall current is about 2.5\,A for an MG996R and 1\,A for an MG90S:
+\[
+I_{max} = 4 \times 2.5\,\text{A} + 2 \times 1\,\text{A} = 12\,\text{A}
+\]
+
+A 5\,V, 15\,A supply is used to leave a safety margin of 25\%.
+
+\textbf{Observation:}
+During testing the shoulder servo stalled (humming without moving) when asked to lean the stretched-out arm by 45$^\circ$. The shoulder carries the largest gravity torque $\tau = m g L \sin\phi$, so its travel was reduced to small steps (10$^\circ$ and 25$^\circ$).
+
+%==================== 4. SENSORS ====================%
+
+\section{Sensors Used in the System}
+
+\subsection{Camera (CMOS Image Sensor)}
+
+A USB webcam, positioned to view the pick-up area, is the main sensor. Its CMOS sensor converts light intensity at each pixel into a voltage, which is digitised into an 8-bit value (0--255) per colour channel. Frames are captured at $640 \times 480$ pixels using OpenCV.
+
+\begin{itemize}
+\item \textbf{Measured quantity:} light intensity (reflected from the paper and ink).
+\item \textbf{Output:} a $480 \times 640 \times 3$ array of 8-bit values per frame.
+\item \textbf{Main error sources:} sensor noise, uneven lighting, shadows and motion blur.
+\end{itemize}
+
+\subsection{Servo Position Sensor (Potentiometer Feedback)}
+
+Each servomotor contains a potentiometer attached to its output shaft. The servo's internal controller compares the commanded angle (from the PWM pulse width) with the potentiometer reading and drives the motor until the error is zero. This is a closed-loop position control system inside every joint.
+
+The commanded angle is encoded as a pulse width (standard servo convention, 50\,Hz frame):
+\[
+t_{pulse} \approx 1\,\text{ms} + \frac{\theta}{180^\circ} \times 1\,\text{ms}, \qquad 0^\circ \le \theta \le 180^\circ
+\]
+
+\textbf{Observation:}
+The PC never reads the actual joint angles; it trusts each servo's internal sensor loop. This is why a stalled servo (too much load) cannot be detected by software.
+
+%==================== 5. KINEMATICS ====================%
+
+\section{Robot Kinematics}
+
+\subsection{Denavit--Hartenberg Parameters}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Link $i$} & $\theta_i$ & $d_i$ (cm) & $a_i$ (cm) & $\alpha_i$ \\
+\midrule
+1 & $\theta_1$ & 12 & 0 & $+90^\circ$ \\
+2 & $\theta_2$ & 0 & 15 & $0^\circ$ \\
+3 & $\theta_3$ & 0 & 10 & $0^\circ$ \\
+4 & $\theta_4$ & 0 & 0 & $-90^\circ$ \\
+5 & $\theta_5$ & 18.1 & 0 & $0^\circ$ \\
+\bottomrule
+\end{tabular}
+\caption{D-H parameters of the arm}
+\end{table}
+
+Each link is described by the standard D-H transformation:
+\[
+A_i =
+\begin{bmatrix}
+\cos\theta_i & -\sin\theta_i\cos\alpha_i & \sin\theta_i\sin\alpha_i & a_i\cos\theta_i \\
+\sin\theta_i & \cos\theta_i\cos\alpha_i & -\cos\theta_i\sin\alpha_i & a_i\sin\theta_i \\
+0 & \sin\alpha_i & \cos\alpha_i & d_i \\
+0 & 0 & 0 & 1
+\end{bmatrix}
+\]
+
+\subsection{Forward Kinematics}
+
+\[
+{}^{0}T_5 = A_1 A_2 A_3 A_4 A_5
+\]
+
+The gripper position is:
+\begin{align*}
+d_x &= \cos\theta_1 \left(10\cos(\theta_2+\theta_3) + 15\cos\theta_2 - 18.1\sin(\theta_2+\theta_3+\theta_4)\right) \\
+d_y &= \sin\theta_1 \left(10\cos(\theta_2+\theta_3) + 15\cos\theta_2 - 18.1\sin(\theta_2+\theta_3+\theta_4)\right) \\
+d_z &= 10\sin(\theta_2+\theta_3) + 15\sin\theta_2 + 18.1\cos(\theta_2+\theta_3+\theta_4) + 12
+\end{align*}
+
+\subsection{Inverse Kinematics}
+
+\textbf{Wrist centre:} step back along the tool axis by the last link length:
+\[
+x_c = O_x - d_6 r_{13}, \quad y_c = O_y - d_6 r_{23}, \quad z_c = O_z - d_6 r_{33}
+\]
+
+\textbf{Base angle:}
+\[
+\theta_1 = \operatorname{atan2}(y_c, x_c)
+\]
+
+\textbf{Elbow angle} (law of cosines, link lengths 15\,cm and 10\,cm, base height 12\,cm):
+\[
+D = \frac{x_c^2 + y_c^2 + (z_c - 12)^2 - 15^2 - 10^2}{2 \cdot 15 \cdot 10}, \qquad
+\theta_3 = \operatorname{atan2}\left(\pm\sqrt{1-D^2},\, D\right)
+\]
+
+\textbf{Shoulder angle:}
+\[
+\theta_2 = \operatorname{atan2}\left(z_c - 12,\, \sqrt{x_c^2+y_c^2}\right) - \operatorname{atan2}\left(10\sin\theta_3,\, 15 + 10\cos\theta_3\right)
+\]
+
+\textbf{Observation:}
+The arm has only a 2-DOF wrist (pitch and roll), not a spherical wrist, so not every tool orientation is reachable. In this project fixed, pre-tested joint angles are used for each bin instead of solving IK online.
+
+%==================== 6. COMPUTER VISION ====================%
+
+\section{Digit Recognition using Computer Vision}
+
+\subsection{Image Processing Pipeline}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    panel/.style={minimum size=2.2cm, inner sep=0pt, draw=black!40},
+    lbl/.style={font=\footnotesize, align=center, text width=2.6cm},
+    arr/.style={-{Stealth[length=2mm]}, thick}]
+% (a) ROI + detection
+\node[panel, fill=gray!8] (a) at (0,0) {};
+\draw[blue, thick] ([shift={(0.15,0.15)}]a.south west) rectangle ([shift={(-0.15,-0.15)}]a.north east);
+\node[font=\sffamily\bfseries\Huge, text=black!85] (a7) at (a.center) {7};
+\draw[green!60!black, thick] (a7.south west) rectangle (a7.north east);
+\node[red, font=\tiny\bfseries, anchor=north] at ([yshift=-0.2cm]a.north) {7 (98\%)};
+\node[lbl, below=2pt of a] {(a) ROI +\\detection};
+% (b) Grayscale
+\node[panel, fill=gray!15, right=0.55cm of a] (b) {};
+\node[font=\sffamily\bfseries\Huge, text=black!85] at (b.center) {7};
+\node[lbl, below=2pt of b] {(b) Grayscale};
+% (c) Gaussian blur (several faint shifted copies)
+\node[panel, fill=gray!15, right=0.55cm of b] (c) {};
+\foreach \dx/\dy in {-0.05/0,0.05/0,0/-0.05,0/0.05,-0.035/-0.035,0.035/0.035,-0.035/0.035,0.035/-0.035}
+  \node[font=\sffamily\bfseries\Huge, text=black, opacity=0.15] at ([shift={(\dx,\dy)}]c.center) {7};
+\node[font=\sffamily\bfseries\Huge, text=black!60, opacity=0.6] at (c.center) {7};
+\node[lbl, below=2pt of c] {(c) Gaussian\\blur $5\times5$};
+% (d) Otsu threshold (inverted binary)
+\node[panel, fill=black, right=0.55cm of c] (d) {};
+\node[font=\sffamily\bfseries\Huge, text=white] at (d.center) {7};
+\node[lbl, below=2pt of d] {(d) Otsu\\threshold};
+% (e) 28x28 CNN input (pixelated 7 on an 8x8 grid for illustration)
+\node[panel, fill=white, right=0.55cm of d] (e) {};
+\begin{scope}[shift={(e.south west)}, x=0.275cm, y=0.275cm]
+  \draw[gray!35, very thin] (0,0) grid (8,8);
+  \foreach \px/\py in {1/6,2/6,3/6,4/6,5/6,6/6, 5/5,6/5, 4/4,5/4, 4/3,5/3, 3/2,4/2, 3/1,4/1}
+    \fill[black] (\px,\py) rectangle ++(1,1);
+\end{scope}
+\node[lbl, below=2pt of e] {(e) CNN input\\$28\times28$, $[0,1]$};
+% arrows
+\foreach \u/\v in {a/b,b/c,c/d,d/e} \draw[arr] (\u.east) -- (\v.west);
+\end{tikzpicture}
+\caption{Processing stages applied to each camera frame}
+\end{figure}
+
+\subsubsection{Step 1: Region of Interest}
+
+Only a fixed $150 \times 150$ window (blue box) at $(x, y) = (260, 150)$ is processed. This removes background clutter and reduces computation.
+
+\subsubsection{Step 2: Grayscale Conversion}
+
+\[
+Y = 0.299R + 0.587G + 0.114B
+\]
+
+\subsubsection{\texorpdfstring{Step 3: Gaussian Blur ($5 \times 5$)}{Step 3: Gaussian Blur (5 x 5)}}
+
+\[
+G(x,y) = \frac{1}{2\pi\sigma^2} e^{-\frac{x^2+y^2}{2\sigma^2}}
+\]
+
+\textbf{Observation:}
+Blurring removes sensor noise so that it does not create small false contours after thresholding.
+
+\subsubsection{Step 4: Otsu Thresholding}
+
+Otsu's method chooses the threshold $T$ that maximises the between-class variance of the histogram:
+\[
+\sigma_B^2(T) = \omega_0(T)\,\omega_1(T)\,\left[\mu_0(T) - \mu_1(T)\right]^2
+\]
+
+Inverse binary thresholding makes the dark ink white (255) and the paper black (0). On a test frame of a marker digit on white paper, the automatically chosen threshold was $T = 133$.
+
+\subsubsection{Step 5: Contour Filtering}
+
+External contours are found and kept only if their size is plausible for a digit:
+\[
+5 < w < 150, \quad 50 < h < 150, \quad 200 < \text{area} < 4000 \;\;(\text{pixels})
+\]
+
+\subsubsection{Step 6: Normalisation for the CNN}
+
+Each accepted contour is cropped with a 5-pixel margin, inverted, resized to $28 \times 28$ and scaled to $[0, 1]$:
+\[
+x' = \frac{x}{255}
+\]
+
+\subsection{CNN Model}
+
+The model is trained on the MNIST dataset (60{,}000 handwritten digits). The images are inverted ($x \rightarrow 1 - x$) so that digits are dark on a light background, like ink on paper. 20\% of the training set is used for validation.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{4.3cm}p{6.6cm}l}
+\toprule
+\textbf{Layer} & \textbf{Configuration} & \textbf{Output} \\
+\midrule
+Conv block 1 & Conv2D 32 filters $3\times3$, ReLU; BatchNorm; MaxPool $2\times2$; Dropout 0.25 & $13\times13\times32$ \\
+Conv block 2 & Conv2D 64 filters $3\times3$, ReLU; BatchNorm; MaxPool $2\times2$; Dropout 0.25 & $5\times5\times64$ \\
+Conv block 3 & Conv2D 128 filters $3\times3$, ReLU; BatchNorm; MaxPool $2\times2$; Dropout 0.25 & $1\times1\times128$ \\
+Flatten & -- & 128 \\
+Dense & 512 units, ReLU; BatchNorm; Dropout 0.5 & 512 \\
+Output & Dense 10 units, Softmax & 10 \\
+\bottomrule
+\end{tabular}
+\caption{CNN architecture (166{,}794 parameters)}
+\end{table}
+
+\textbf{Training settings:} Adam optimiser, categorical cross-entropy loss, batch size 64, 30 epochs, data augmentation (rotation $\pm10^\circ$, shift 10\%, shear 0.1, zoom 10\%), early stopping on validation loss.
+
+\textbf{Softmax output:} the confidence of digit $k$ is
+\[
+P(k) = \frac{e^{z_k}}{\sum_{j=0}^{9} e^{z_j}}
+\]
+
+\subsection{Training Results}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.48\textwidth, height=5.5cm,
+    xlabel={Epoch}, ylabel={Accuracy},
+    ymin=0.6, ymax=1.0, grid=major,
+    legend pos=south east, legend style={font=\scriptsize}]
+\addplot[blue, thick] table[x=epoch, y=acc] {\traininghistory};
+\addplot[red, thick] table[x=epoch, y=valacc] {\traininghistory};
+\legend{Training, Validation}
+\end{axis}
+\end{tikzpicture}
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.48\textwidth, height=5.5cm,
+    xlabel={Epoch}, ylabel={Loss},
+    ymin=0, grid=major,
+    legend pos=north east, legend style={font=\scriptsize}]
+\addplot[blue, thick] table[x=epoch, y=loss] {\traininghistory};
+\addplot[red, thick] table[x=epoch, y=valloss] {\traininghistory};
+\legend{Training, Validation}
+\end{axis}
+\end{tikzpicture}
+\caption{Accuracy and loss over 30 epochs}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metric} & \textbf{Training} & \textbf{Validation} \\
+\midrule
+Accuracy (final epoch) & 96.88\% & 98.98\% \\
+Loss (final epoch) & 0.1017 & 0.0337 \\
+Best validation accuracy & -- & 99.01\% (epoch 23) \\
+\bottomrule
+\end{tabular}
+\caption{Training results}
+\end{table}
+
+\textbf{Observation:}
+Validation accuracy is higher than training accuracy because dropout and data augmentation are active only during training. The two curves stay close, so the model is not overfitting.
+
+%==================== 7. FIRMWARE ====================%
+
+\section{Arduino Firmware and Serial Protocol}
+
+The Arduino receives text commands at 9600 baud, one per line, and replies with a confirmation.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Command} & \textbf{Action} & \textbf{Reply} \\
+\midrule
+\texttt{MOVE t1 t2 t3 t4 t5 t6} & Set all six servo angles (0--180$^\circ$) & \texttt{MOVE DONE} \\
+\texttt{GRIP OPEN} & Gripper to 180$^\circ$ & \texttt{GRIPPER OPEN} \\
+\texttt{GRIP CLOSE} & Gripper to 130$^\circ$ & \texttt{GRIPPER CLOSED} \\
+anything else & -- & \texttt{UNKNOWN COMMAND} \\
+\bottomrule
+\end{tabular}
+\caption{Serial command protocol}
+\end{table}
+
+\begin{lstlisting}[language=C++]
+void loop() {
+  if (Serial.available() > 0) {
+    String command = Serial.readStringUntil('\n');
+    command.trim();
+    if (command.startsWith("MOVE")) {
+      int t1, t2, t3, t4, t5, t6;
+      sscanf(command.c_str(), "MOVE %d %d %d %d %d %d",
+             &t1, &t2, &t3, &t4, &t5, &t6);
+      servo1.write(constrain(t1, 0, 180));
+      // ... servo2 to servo6 in the same way
+      Serial.println("MOVE DONE");
+    }
+    else if (command == "GRIP OPEN")  { servo6.write(180); Serial.println("GRIPPER OPEN"); }
+    else if (command == "GRIP CLOSE") { servo6.write(130); Serial.println("GRIPPER CLOSED"); }
+    else Serial.println("UNKNOWN COMMAND");
+  }
+}
+\end{lstlisting}
+
+\textbf{Observation:}
+At 9600 baud one \texttt{MOVE} command (about 26 bytes) takes about 27\,ms to send:
+\[
+t = \frac{26 \times 10\ \text{bits}}{9600\ \text{bit/s}} \approx 27\ \text{ms}
+\]
+This serial time, not the servo speed, sets the lower limit on how fast the arm can step.
+
+%==================== 8. LIVE CONTROL ====================%
+
+\section{Live Detection and Arm Control}
+
+\subsection{Stability Filter and Waiting Gap}
+
+A raw detection is not trusted immediately, because a single frame can be wrong (shadows, fingers or motion). A digit $d$ is accepted only when:
+\[
+d_{t} = d_{t-1} = \dots = d_{t-4} \quad \text{and} \quad P(d_t) \ge 0.80
+\]
+
+After a digit is sent to the arm, detection is paused for
+\[
+T_{gap} = \max(20\ \text{s},\ T_{motion})
+\]
+so the servos can finish before the next piece is read. The terminal prints each change live:
+
+\begin{lstlisting}
+[LIVE] Digit detected: 3 (84.7%)
+[ARDUINO] Digit 3 -> bin B
+[WAIT] 20s for servos to finish...
+[READY] Looking for next digit...
+\end{lstlisting}
+
+\subsection{Digit-to-Bin Mapping}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ccc}
+\toprule
+\textbf{Digits} & \textbf{Bin} & \textbf{Base angle} \\
+\midrule
+0, 1, 2 & A & 100$^\circ$ \\
+3, 4, 5 & B & 70$^\circ$ \\
+6, 7 & C & 40$^\circ$ \\
+8, 9 & D & 10$^\circ$ \\
+\bottomrule
+\end{tabular}
+\caption{Sorting categories}
+\end{table}
+
+\subsection{Sorting Sequence}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cl>{\raggedright\arraybackslash}p{6.5cm}}
+\toprule
+\textbf{Step} & \textbf{Action} & \textbf{Servo changes} \\
+\midrule
+0 & Wait at home & $[180, 165, 90, 90, 90, 180]$, gripper open \\
+1 & Grab & Servo 6: $180 \rightarrow 130$ (close), wait 1\,s \\
+2 & Carry above bin & Servo 1 to bin angle, servo 2 $\rightarrow 155$, servo 3 $\rightarrow 100$, servo 4 $\rightarrow 50$ \\
+3 & Lower into bin & Servo 2: $155 \rightarrow 140$, servo 3: $100 \rightarrow 150$ \\
+4 & Release & \texttt{GRIP OPEN} (servo 6 $\rightarrow 180$) \\
+5 & Raise & Servo 3 $\rightarrow 100$, servo 2 $\rightarrow 155$ \\
+6 & Return home & Servos 4, 3, 2, 1 back to home (reverse order) \\
+\bottomrule
+\end{tabular}
+\caption{Grab--carry--drop sequence}
+\end{table}
+
+\subsection{Smooth One-Servo-at-a-Time Motion}
+
+Only one servo moves at a time, in steps of $\Delta\theta = 1^\circ$ every $\Delta t = 20$\,ms, with a 0.3\,s pause between servos. This limits the peak current drawn from the supply and avoids sudden jerks. The time to move servo $i$ is:
+\[
+t_i \approx |\theta_i^{target} - \theta_i^{current}| \cdot (\Delta t + t_{serial})
+\]
+
+\begin{lstlisting}[language=Python]
+def smooth_move(self, target, order=range(6), step=1, delay=0.02, pause=0.3):
+    """Moves ONE servo at a time (in the given order), each one smoothly."""
+    for i in order:
+        if self.current[i] == target[i]:
+            continue
+        while self.current[i] != target[i]:
+            if self.current[i] < target[i]:
+                self.current[i] = min(self.current[i] + step, target[i])
+            else:
+                self.current[i] = max(self.current[i] - step, target[i])
+            self.servo.move_servos(self.current)   # sends "MOVE t1 ... t6"
+            time.sleep(delay)
+        time.sleep(pause)   # let this servo settle before the next one
+\end{lstlisting}
+
+\textbf{Observation:}
+For bin D the base turns 170$^\circ$ each way, so the full cycle takes about 28\,s. Because the waiting gap also waits for the arm to finish, the next detection never starts while the arm is moving.
+
+\subsection{Calibration of the Home Position}
+
+The home (relaxed) position is also the pick-up position. In this position every link is vertical (90$^\circ$ to the ground):
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llcl}
+\toprule
+\textbf{Servo} & \textbf{Joint} & \textbf{Angle} & \textbf{Physical pose} \\
+\midrule
+1 & Base & 180$^\circ$ & Turned to the home side \\
+2 & Shoulder & 165$^\circ$ & Link 1 vertical \\
+3 & Elbow & 90$^\circ$ & Link 2 in line with link 1 \\
+4 & Wrist pitch & 90$^\circ$ & Wrist in line with link 2 \\
+5 & Wrist roll & 90$^\circ$ & Jaws facing front/back \\
+6 & Gripper & 180$^\circ$ & Fully open \\
+\bottomrule
+\end{tabular}
+\caption{Home pose used for calibration}
+\end{table}
+
+The script \texttt{calibrate.py} holds these angles so that each servo horn can be fixed with its link in the correct pose.
+
+%==================== 9. TESTING ====================%
+
+\section{Testing and Results}
+
+\subsection{Communication Test}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Command sent} & \textbf{Arduino reply} \\
+\midrule
+(on connect) & \texttt{Arduino ready to receive commands.} \\
+\texttt{MOVE 180 165 90 90 90 130} & \texttt{MOVE DONE} \\
+\texttt{GRIP OPEN} & \texttt{GRIPPER OPEN} \\
+\texttt{GRIP CLOSE} & \texttt{GRIPPER CLOSED} \\
+\bottomrule
+\end{tabular}
+\caption{Serial communication test}
+\end{table}
+
+\subsection{Live Detection Test}
+
+Digits written with a black marker on white paper were shown to the webcam.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ccc}
+\toprule
+\textbf{Digit shown} & \textbf{Confidence} & \textbf{Command sent to bin} \\
+\midrule
+1 & 94.9\% & A \\
+3 & 84.7\% & B \\
+8 & 84.0\% & D \\
+\bottomrule
+\end{tabular}
+\caption{Live detection results}
+\end{table}
+
+\subsection{Motion Timing}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Sequence} & \textbf{Time} \\
+\midrule
+Bin A, safe position and back (real arm) & 10.8\,s \\
+Bin D, full grab--carry--drop cycle (timed with a simulated servo) & 28.0\,s \\
+\bottomrule
+\end{tabular}
+\caption{Measured motion times}
+\end{table}
+
+
+\subsection{Problems Found and Solutions}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}p{5.2cm}}
+\toprule
+\textbf{Problem} & \textbf{Cause} & \textbf{Solution} \\
+\midrule
+Arduino did not reply to any command & Servo library missing, so the sketch was never uploaded & Installed Servo library and re-uploaded the firmware \\
+Detections flickering between digits & Shadows, fingers and paper edges inside the ROI & 5-frame stability filter and 80\% confidence threshold \\
+Several digits seen at once & Background contours inside the ROI & Use only the left-most digit; keep the ROI clean \\
+Servos humming but not moving & Servo commands never sent (wrong script) or overload & Dedicated live script; smaller shoulder movements \\
+Shoulder not moving & 45$^\circ$ lean too heavy for the servo & Reduced to 10$^\circ$/25$^\circ$ steps \\
+Same piece sorted twice & Paper still in view after the gap & 20\,s gap; next piece placed during the wait \\
+\bottomrule
+\end{tabular}
+\caption{Issues found during testing}
+\end{table}
+
+%==================== 10. HOW TO RUN ====================%
+
+\section{How to Run the Project}
+
+\begin{lstlisting}[language=bash]
+cd Sensors_Project
+source venv/bin/activate
+
+# 1. Upload Arduino/Arduino.ino from the Arduino IDE
+# 2. Calibrate the home position
+python src/calibrate.py --port /dev/cu.usbserial-120
+
+# 3. Test detection without moving the arm
+python src/live.py --dry-run
+
+# 4. Run the full system
+python src/live.py --port /dev/cu.usbserial-120
+\end{lstlisting}
+
+%==================== 11. CONCLUSION ====================%
+
+\section{Conclusion}
+
+\begin{itemize}
+\item A USB webcam combined with a CNN reliably recognises handwritten digits (99\% validation accuracy on MNIST).
+\item Otsu thresholding and contour filtering turn a noisy camera frame into a clean $28 \times 28$ input for the CNN.
+\item A temporal stability filter is essential: single-frame decisions are too noisy to drive a physical robot.
+\item A simple text protocol over USB serial is enough to control six servos from Python.
+\item Moving one servo at a time and keeping heavy joints to small angles avoids power-supply overload and servo stalls.
+\end{itemize}
+
+\subsection{Future Work}
+
+\begin{itemize}
+\item Add joint-angle feedback (for example, reading the servo potentiometers) so stalls can be detected.
+\item Train the CNN on real camera images of the pieces to improve robustness to lighting.
+\item Compute bin positions with inverse kinematics instead of fixed angles.
+\item Raise the baud rate (for example to 115200) to speed up motion.
+\end{itemize}
+
+\end{document}
